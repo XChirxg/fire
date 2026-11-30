@@ -1,4 +1,4 @@
-// GitHub-style Contribution Heatmap & Time-of-Day Rhythm Trend Chart (pure SVG)
+// GitHub-style Contribution Heatmap & 24-Hour 3-Zone Time-of-Day Chart (pure SVG)
 
 import { addDays, formatTimeClock, toDateKey } from './streak.js';
 
@@ -7,10 +7,9 @@ export function buildHeatmapSvg(routine, evalData, awayDates, todayKey = toDateK
   const weeks = 18;
   const totalDays = weeks * 7;
 
-  // Align grid end to Saturday of current week so columns are clean Sun..Sat weeks
   const [ty, tm, td] = todayKey.split('-').map(Number);
   const todayObj = new Date(Date.UTC(ty, tm - 1, td));
-  const dow = todayObj.getUTCDay(); // 0=Sun..6=Sat
+  const dow = todayObj.getUTCDay();
   const gridEnd = addDays(todayKey, 6 - dow);
   const gridStart = addDays(gridEnd, -(totalDays - 1));
 
@@ -46,11 +45,14 @@ export function buildHeatmapSvg(routine, evalData, awayDates, todayKey = toDateK
       let kind = 'none';
       if (log) {
         if (log.rhythmType === 'early') {
-          fill = 'var(--early)';
+          fill = '#58a6ff';
           kind = 'early';
         } else if (log.rhythmType === 'rhythm') {
           fill = 'var(--heat-4)';
           kind = 'rhythm';
+        } else if (log.rhythmType === 'normal') {
+          fill = 'var(--heat-2)';
+          kind = 'normal';
         } else {
           fill = 'var(--heat-2)';
           kind = log.rhythmType;
@@ -81,94 +83,130 @@ export function buildHeatmapSvg(routine, evalData, awayDates, todayKey = toDateK
   return `<svg class="heatmap-svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${routine.name} activity heatmap">${monthLabels}${dayLabels}${rects}</svg>`;
 }
 
+/**
+ * 24-Hour Time-of-Day Graph (00:00 at bottom, 24:00 at top):
+ * - Upper region (above 5-day avg + 10m, later): Red zone
+ * - Middle band (5-day avg ± 10m): Green zone
+ * - Lower region (below 5-day avg - 10m, earlier): Blue zone
+ */
 export function buildTimeChartSvg(routine, evalData) {
-  const recent = evalData.logs.slice(-20);
+  const recent = evalData.logs.slice(-24);
   if (recent.length < 2) {
-    return `<div class="hint">Log 2+ completions to plot your time-of-day rhythm and 5-day average band.</div>`;
+    return `<div class="hint">Log 2+ completions to plot the 24-hour time graph with 5-day average zones.</div>`;
   }
 
   const W = 340;
-  const H = 118;
-  const padL = 52;
+  const H = 196;
+  const padL = 38;
   const padR = 12;
   const padT = 12;
-  const padB = 20;
+  const padB = 22;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
-  const allMins = [];
-  for (const l of recent) {
-    allMins.push(l.minutes);
-    if (l.avg5AtScan != null) {
-      allMins.push(l.avg5AtScan - 10, l.avg5AtScan + 10);
-    }
-  }
-  let minM = Math.min(...allMins) - 20;
-  let maxM = Math.max(...allMins) + 20;
-  if (maxM - minM < 60) {
-    const mid = (minM + maxM) / 2;
-    minM = mid - 30;
-    maxM = mid + 30;
-  }
-  minM = Math.max(0, Math.floor(minM / 15) * 15);
-  maxM = Math.min(1440, Math.ceil(maxM / 15) * 15);
-
   const xAt = (i) => (recent.length === 1 ? padL + plotW / 2 : padL + (i / (recent.length - 1)) * plotW);
-  const yAt = (m) => padT + ((m - minM) / Math.max(1, maxM - minM)) * plotH;
+  // 0 min (00:00) at bottom, 1440 min (24:00) at top
+  const yAt = (mins) => padT + ((1440 - Math.max(0, Math.min(1440, mins))) / 1440) * plotH;
 
-  // Grid lines (top, mid, bottom)
-  const midM = (minM + maxM) / 2;
-  const ticks = [minM, midM, maxM];
+  // Build rolling average points; fallback to currentAvgMinutes for early points so zones span the full chart cleanly
+  const fallbackAvg = evalData.currentAvgMinutes ?? recent[0].minutes;
+  const avgSeries = recent.map((l, i) => ({
+    x: xAt(i),
+    avg: l.avg5AtScan != null ? l.avg5AtScan : fallbackAvg
+  }));
+
+  // Ensure the green ±10m corridor is always visibly distinct on a 24h scale
+  const topY = padT;
+  const botY = padT + plotH;
+  const minBandHalfPx = 4;
+  const upperBandPts = avgSeries.map((p) => {
+    const yMid = yAt(p.avg);
+    const yUp = Math.min(yAt(p.avg + 10), yMid - minBandHalfPx);
+    return { x: p.x, y: Math.max(topY, yUp) };
+  });
+  const lowerBandPts = avgSeries.map((p) => {
+    const yMid = yAt(p.avg);
+    const yLo = Math.max(yAt(p.avg - 10), yMid + minBandHalfPx);
+    return { x: p.x, y: Math.min(botY, yLo) };
+  });
+
+  // Red upper polygon: top edge -> upperBandPts reversed
+  const redPoly = [
+    `${xAt(0).toFixed(1)},${topY}`,
+    `${xAt(recent.length - 1).toFixed(1)},${topY}`,
+    ...upperBandPts.slice().reverse().map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+  ].join(' ');
+
+  // Green ±10m polygon: upperBandPts -> lowerBandPts reversed
+  const greenPoly = [
+    ...upperBandPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`),
+    ...lowerBandPts.slice().reverse().map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+  ].join(' ');
+
+  // Blue lower polygon: lowerBandPts -> bottom edge
+  const bluePoly = [
+    ...lowerBandPts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`),
+    `${xAt(recent.length - 1).toFixed(1)},${botY}`,
+    `${xAt(0).toFixed(1)},${botY}`
+  ].join(' ');
+
+  const zonesSvg = `
+    <polygon points="${redPoly}" fill="rgba(248, 81, 73, 0.14)"/>
+    <polygon points="${greenPoly}" fill="rgba(63, 185, 80, 0.30)"/>
+    <polygon points="${bluePoly}" fill="rgba(88, 166, 255, 0.14)"/>
+  `;
+
+  // 24-hour grid ticks (every 6 hours: 0, 6h, 12h, 18h, 24h)
+  const ticks = [
+    { m: 1440, label: '24:00' },
+    { m: 1080, label: '6 PM' },
+    { m: 720, label: '12 PM' },
+    { m: 360, label: '6 AM' },
+    { m: 0, label: '00:00' }
+  ];
   let gridSvg = '';
   for (const t of ticks) {
-    const y = yAt(t).toFixed(1);
-    gridSvg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--border)" stroke-width="1"/>`;
-    gridSvg += `<text x="${padL - 6}" y="${Number(y) + 3}" text-anchor="end" font-size="9" fill="var(--text-dim)" font-family="var(--mono)">${formatTimeClock(t)}</text>`;
+    const y = yAt(t.m).toFixed(1);
+    gridSvg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--border)" stroke-width="1" stroke-opacity="0.7"/>`;
+    gridSvg += `<text x="${padL - 5}" y="${Number(y) + 3}" text-anchor="end" font-size="8.5" fill="var(--text-dim)" font-family="var(--mono)">${t.label}</text>`;
   }
 
-  // Shaded ±10 min band around 5-day rolling average
-  const avgPts = recent
-    .map((l, i) => (l.avg5AtScan != null ? { i, avg: l.avg5AtScan } : null))
-    .filter(Boolean);
+  // Average center dashed line
+  const avgLinePts = avgSeries.map((p) => `${p.x.toFixed(1)},${yAt(p.avg).toFixed(1)}`).join(' ');
+  const avgLineSvg = `<polyline fill="none" stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="3 3" points="${avgLinePts}"/>`;
 
-  let bandSvg = '';
-  if (avgPts.length >= 2) {
-    const upper = avgPts.map((p) => `${xAt(p.i).toFixed(1)},${yAt(Math.max(minM, p.avg - 10)).toFixed(1)}`);
-    const lower = avgPts
-      .slice()
-      .reverse()
-      .map((p) => `${xAt(p.i).toFixed(1)},${yAt(Math.min(maxM, p.avg + 10)).toFixed(1)}`);
-    bandSvg += `<polygon points="${upper.concat(lower).join(' ')}" fill="var(--accent-dim)"/>`;
+  // Actual completion line connecting each day's point
+  const actualLinePts = recent.map((l, i) => `${xAt(i).toFixed(1)},${yAt(l.minutes).toFixed(1)}`).join(' ');
+  const pathSvg = `<polyline fill="none" stroke="var(--text)" stroke-width="1.75" points="${actualLinePts}"/>`;
 
-    const avgLine = avgPts.map((p) => `${xAt(p.i).toFixed(1)},${yAt(p.avg).toFixed(1)}`).join(' ');
-    bandSvg += `<polyline fill="none" stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="3 3" points="${avgLine}"/>`;
-  }
-
-  // Completion path
-  const linePts = recent.map((l, i) => `${xAt(i).toFixed(1)},${yAt(l.minutes).toFixed(1)}`).join(' ');
-  const pathSvg = `<polyline fill="none" stroke="var(--text-muted)" stroke-width="1.5" points="${linePts}"/>`;
-
-  // Completion dots
+  // Points colored by zone: Blue (lower/earlier), Green (±10m), Red (upper/later)
   let dotsSvg = '';
   for (let i = 0; i < recent.length; i++) {
     const l = recent[i];
     const cx = xAt(i).toFixed(1);
     const cy = yAt(l.minutes).toFixed(1);
-    let fill = 'var(--text)';
-    if (l.rhythmType === 'early') fill = 'var(--early)';
-    else if (l.rhythmType === 'rhythm') fill = 'var(--accent-bright)';
-    else if (l.rhythmType === 'normal') fill = 'var(--text-muted)';
+    let fill = '#3fb950';
+    if (l.rhythmType === 'early') fill = '#58a6ff';
+    else if (l.rhythmType === 'rhythm') fill = '#3fb950';
+    else if (l.rhythmType === 'normal') fill = '#f85149';
 
-    dotsSvg += `<circle class="heat-cell" data-routine="${routine.id}" data-date="${l.date}" data-kind="${l.rhythmType}" cx="${cx}" cy="${cy}" r="4" fill="${fill}" stroke="var(--bg)" stroke-width="1.2"/>`;
+    dotsSvg += `<circle class="heat-cell" data-routine="${routine.id}" data-date="${l.date}" data-kind="${l.rhythmType}" cx="${cx}" cy="${cy}" r="4.2" fill="${fill}" stroke="var(--bg)" stroke-width="1.3"/>`;
   }
 
-  // First & last date labels
   const firstLabel = recent[0].date.slice(5);
   const lastLabel = recent[recent.length - 1].date.slice(5);
   const xLabels = `
-    <text x="${padL}" y="${H - 4}" font-size="9" fill="var(--text-dim)" font-family="var(--mono)">${firstLabel}</text>
-    <text x="${W - padR}" y="${H - 4}" text-anchor="end" font-size="9" fill="var(--text-dim)" font-family="var(--mono)">${lastLabel}</text>
+    <text x="${padL}" y="${H - 4}" font-size="8.5" fill="var(--text-dim)" font-family="var(--mono)">${firstLabel}</text>
+    <text x="${W - padR}" y="${H - 4}" text-anchor="end" font-size="8.5" fill="var(--text-dim)" font-family="var(--mono)">${lastLabel}</text>
   `;
 
-  return `<svg width="100%" viewBox="0 0 ${W} ${H}" style="display:block;overflow:visible;" role="img" aria-label="${routine.name} completion times">${gridSvg}${bandSvg}${pathSvg}${dotsSvg}${xLabels}</svg>`;
+  const legend = `
+    <div class="chart-legend">
+      <span><i class="dot blue"></i>Earlier (Blue)</span>
+      <span><i class="dot green"></i>±10m Avg (Green)</span>
+      <span><i class="dot red"></i>Later (Red)</span>
+    </div>
+  `;
+
+  return `${legend}<svg width="100%" viewBox="0 0 ${W} ${H}" style="display:block;overflow:visible;" role="img" aria-label="${routine.name} 24-hour completion graph">${zonesSvg}${gridSvg}${avgLineSvg}${pathSvg}${dotsSvg}${xLabels}</svg>`;
 }

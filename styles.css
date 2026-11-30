@@ -517,6 +517,40 @@ button {
   margin-bottom: 4px;
 }
 
+.chart-legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.chart-legend .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.chart-legend .dot.blue { background: #58a6ff; }
+.chart-legend .dot.green { background: #3fb950; }
+.chart-legend .dot.red { background: #f85149; }
+
+.view-more-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 .inspect-bar {
   margin-top: 8px;
   padding: 7px 10px;

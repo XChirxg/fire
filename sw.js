@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fire-qr-v2';
+const CACHE_NAME = 'fire-qr-v3';
 const ASSETS = [
   './',
   './index.html',

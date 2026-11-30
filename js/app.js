@@ -22,6 +22,7 @@ let activeTab = 'today';
 let scanBanner = null;
 let streakCelebration = null; // { prevStreak, newStreak, kicker, title, sub }
 let inspectedMap = {}; // routineId -> text
+let expandedGraphs = {}; // routineId -> boolean ('View More' 24h chart)
 let syncStatus = null; // { ok, message, receiveUrl }
 
 // Boot
@@ -455,6 +456,7 @@ function renderGraphs(container) {
     const ev = evaluateRoutine(r, state.logs, state.awayDates, today);
     const avgText = ev.currentAvgMinutes != null ? `${formatTimeClock(ev.currentAvgMinutes)} ±10m` : 'Learning';
     const inspected = inspectedMap[r.id] || 'Tap any square or dot to inspect time and location';
+    const isExpanded = Boolean(expandedGraphs[r.id]);
 
     html += `
       <section class="graph-block">
@@ -477,22 +479,40 @@ function renderGraphs(container) {
           ${buildHeatmapSvg(r, ev, state.awayDates, today)}
         </div>
 
-        <div class="inspect-bar" id="inspect-${r.id}">
-          <span>${escapeHtml(inspected)}</span>
+        <div class="view-more-row">
+          <div class="inspect-bar" id="inspect-${r.id}" style="margin-top:0;flex:1;">
+            <span>${escapeHtml(inspected)}</span>
+          </div>
+          <button class="btn btn-sm" data-toggle-more="${r.id}">
+            ${icon('trendingUp', 13)}
+            <span>${isExpanded ? 'Hide' : 'View More'}</span>
+          </button>
         </div>
 
-        <div class="time-chart-wrap">
-          <div class="chart-caption">
-            <span>Completion Time &amp; 5-Day Average (±10m band)</span>
-            <span class="mono">${ev.logs.length} logs</span>
-          </div>
-          ${buildTimeChartSvg(r, ev)}
-        </div>
+        ${
+          isExpanded
+            ? `<div class="time-chart-wrap">
+                <div class="chart-caption">
+                  <span>24-Hour Completion Time &amp; 5-Day Average</span>
+                  <span class="mono">${ev.logs.length} logs</span>
+                </div>
+                ${buildTimeChartSvg(r, ev)}
+              </div>`
+            : ''
+        }
       </section>
     `;
   }
 
   container.innerHTML = html;
+
+  container.querySelectorAll('[data-toggle-more]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const rid = btn.dataset.toggleMore;
+      expandedGraphs[rid] = !expandedGraphs[rid];
+      renderGraphs(container);
+    });
+  });
 
   container.querySelectorAll('.heat-cell').forEach((cell) => {
     cell.addEventListener('click', () => {
@@ -790,6 +810,38 @@ function openRoutineModal(existing) {
   modal.classList.remove('hidden');
   let selectedIcon = existing?.icon || 'activity';
 
+  const renderModalLocs = () => {
+    if (!existing) return '';
+    return `
+      <div class="field" style="margin-top:8px;">
+        <label>QR Places (${existing.locations.length})</label>
+        <div id="edit-loc-list" style="margin-bottom:8px;">
+          ${existing.locations
+            .map(
+              (loc) => `
+            <div class="qr-loc-row">
+              <div class="qr-loc-info">
+                <div class="qr-loc-name">${escapeHtml(loc.label)}</div>
+                <div class="qr-loc-code">?q=${escapeHtml(loc.code)}</div>
+              </div>
+              ${
+                existing.locations.length > 1
+                  ? `<button type="button" class="btn btn-sm btn-danger" data-modal-del-loc="${loc.id}">${icon('trash', 13)}</button>`
+                  : ''
+              }
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+        <div class="btn-row" style="align-items:center;">
+          <input class="input" id="modal-new-loc-inp" placeholder="New QR place (e.g. Bathroom 3)" style="flex:1;min-width:0;" />
+          <button type="button" class="btn btn-sm btn-primary" id="modal-add-loc-btn">${icon('plus', 13)} Add QR</button>
+        </div>
+      </div>
+    `;
+  };
+
   modal.innerHTML = `
     <div class="modal-sheet">
       <div class="modal-head">
@@ -824,6 +876,7 @@ function openRoutineModal(existing) {
         <label for="r-home-chk" style="margin:0;">Home-only (Master QR covers when outside)</label>
         <input type="checkbox" id="r-home-chk" ${existing ? (existing.homeOnly ? 'checked' : '') : 'checked'} style="width:18px;height:18px;" />
       </div>
+      ${renderModalLocs()}
       <div class="btn-row" style="margin-top:12px;">
         <button class="btn btn-primary" id="save-routine-btn" style="flex:1;">${existing ? 'Save Changes' : 'Create Routine'}</button>
         ${existing ? `<button class="btn btn-danger" id="del-routine-btn">${icon('trash', 15)} Delete</button>` : ''}
@@ -839,6 +892,34 @@ function openRoutineModal(existing) {
     });
   });
 
+  if (existing) {
+    modal.querySelector('#modal-add-loc-btn')?.addEventListener('click', () => {
+      const inp = modal.querySelector('#modal-new-loc-inp');
+      const label = inp.value.trim();
+      if (!label) return;
+      // Preserve unsaved edits to name/icon/homeOnly before re-opening modal
+      const nameVal = modal.querySelector('#r-name-inp').value.trim();
+      if (nameVal) existing.name = nameVal;
+      existing.icon = selectedIcon;
+      existing.homeOnly = modal.querySelector('#r-home-chk').checked;
+      const code = generateShortCode(getAllUsedCodes(state));
+      existing.locations.push({ id: `loc_${Date.now()}`, code, label });
+      saveState(state);
+      openRoutineModal(existing);
+      render();
+    });
+
+    modal.querySelectorAll('[data-modal-del-loc]').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (existing.locations.length <= 1) return;
+        existing.locations = existing.locations.filter((l) => l.id !== b.dataset.modalDelLoc);
+        saveState(state);
+        openRoutineModal(existing);
+        render();
+      });
+    });
+  }
+
   modal.querySelector('#save-routine-btn').addEventListener('click', () => {
     const name = modal.querySelector('#r-name-inp').value.trim();
     if (!name) return;
@@ -848,6 +929,12 @@ function openRoutineModal(existing) {
       existing.name = name;
       existing.icon = selectedIcon;
       existing.homeOnly = homeOnly;
+      // If user typed a new place in the input and clicked Save directly, add it too
+      const pendingLoc = modal.querySelector('#modal-new-loc-inp')?.value.trim();
+      if (pendingLoc) {
+        const code = generateShortCode(getAllUsedCodes(state));
+        existing.locations.push({ id: `loc_${Date.now()}`, code, label: pendingLoc });
+      }
     } else {
       const locName = modal.querySelector('#r-loc-inp').value.trim() || 'Default';
       const used = getAllUsedCodes(state);
