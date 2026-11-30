@@ -54,3 +54,27 @@ export function icon(name, size = 18, className = '') {
   const path = ICON_PATHS[name] || ICON_PATHS.activity;
   return `<svg class="ic ${className}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 }
+
+let fireGradSeq = 0;
+
+export function animatedFireIcon(size = 24, className = '') {
+  const gid = `fireg_${++fireGradSeq}`;
+  return `<svg class="fire-anim ${className}" width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="${gid}_outer" x1="32" y1="6" x2="32" y2="58" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#ff9e2c"/>
+        <stop offset="55%" stop-color="#ff5722"/>
+        <stop offset="100%" stop-color="#d92d20"/>
+      </linearGradient>
+      <linearGradient id="${gid}_mid" x1="32" y1="20" x2="32" y2="56" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#ffd54f"/>
+        <stop offset="100%" stop-color="#ff7a18"/>
+      </linearGradient>
+    </defs>
+    <circle class="fire-spark s1" cx="22" cy="18" r="1.8" fill="#ffb74d"/>
+    <circle class="fire-spark s2" cx="43" cy="14" r="1.5" fill="#ffd54f"/>
+    <path class="fire-outer" fill="url(#${gid}_outer)" d="M33.5 6C34.2 14.5 26 19.5 25.5 28.5c-2.6-2.4-3.7-5.9-3.4-9.5C15.5 24.2 12 31.8 12 39.2 12 50.4 20.8 58 32 58s20-7.6 20-18.8C52 25.8 42.8 14.8 33.5 6Z"/>
+    <path class="fire-mid" fill="url(#${gid}_mid)" d="M32.4 20.5c.6 5.5-4.3 9.2-4.6 15.1-1.7-1.5-2.5-3.9-2.3-6.4-4.1 3.4-6.5 8.1-6.5 12.8 0 7.5 5.8 13.5 13 13.5s13-6 13-13.5c0-8.8-5.9-15.8-12.6-21.5Z"/>
+    <path class="fire-core" fill="#fff5cc" d="M32 34.5c.3 3.3-2.5 5.6-2.5 9.1 0 4.2 2.8 7.4 6.1 7.4 2.7 0 4.4-2.2 4.4-5.1 0-4.7-3.4-8.5-8-11.4Z"/>
+  </svg>`;
+}

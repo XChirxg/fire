@@ -1,4 +1,4 @@
-import { icon, ROUTINE_ICONS } from './icons.js';
+import { icon, animatedFireIcon, ROUTINE_ICONS } from './icons.js';
 import { renderQrCardDataUrl } from './qr.js';
 import {
   loadState,
@@ -6,8 +6,7 @@ import {
   saveState,
   normalizeState,
   generateShortCode,
-  getAllUsedCodes,
-  createInitialState
+  getAllUsedCodes
 } from './storage.js';
 import {
   toDateKey,
@@ -21,12 +20,12 @@ import { uploadBackupToComputer, downloadBackupJson, FirebaseSync } from './clou
 let state = loadState();
 let activeTab = 'today';
 let scanBanner = null;
+let streakCelebration = null; // { prevStreak, newStreak, kicker, title, sub }
 let inspectedMap = {}; // routineId -> text
 let syncStatus = null; // { ok, message, receiveUrl }
 
 // Boot
 async function init() {
-  // Recover from IndexedDB if localStorage was empty
   if (!localStorage.getItem('fire_routine_data_v1')) {
     const idb = await loadFromIdbFallback();
     if (idb) {
@@ -65,7 +64,7 @@ function applyTheme() {
 }
 
 function bindChrome() {
-  document.getElementById('brand-icon').innerHTML = icon('flame', 19);
+  document.getElementById('brand-icon').innerHTML = animatedFireIcon(24);
 
   document.querySelectorAll('.nav-tab').forEach((btn) => {
     const tab = btn.dataset.tab;
@@ -85,20 +84,10 @@ function bindChrome() {
     renderChromeButtons();
   });
 
-  document.getElementById('away-toggle-btn').addEventListener('click', () => {
-    toggleAwayToday();
-  });
-
   renderChromeButtons();
 }
 
 function renderChromeButtons() {
-  const today = toDateKey();
-  const isAway = state.awayDates.includes(today);
-  const awayBtn = document.getElementById('away-toggle-btn');
-  awayBtn.classList.toggle('away-active', isAway);
-  awayBtn.innerHTML = `${icon('briefcase', 16)}<span>${isAway ? 'Away' : ''}</span>`;
-
   const themeBtn = document.getElementById('theme-toggle-btn');
   themeBtn.innerHTML = icon(state.settings.theme === 'light' ? 'moon' : 'sun', 17);
 }
@@ -115,28 +104,16 @@ function handleIncomingScan() {
   code = code.trim().toLowerCase();
   // Strip query param immediately so refreshing the browser never double-logs
   if (window.history && window.history.replaceState) {
-    const cleanUrl = window.location.pathname;
-    window.history.replaceState({}, document.title, cleanUrl);
+    window.history.replaceState({}, document.title, window.location.pathname);
   }
 
   processCodeScan(code);
 }
 
 function processCodeScan(code) {
-  const today = toDateKey();
-
-  if (code === (state.masterAwayCode || 'away').toLowerCase()) {
-    if (!state.awayDates.includes(today)) {
-      state.awayDates = [...state.awayDates, today].sort();
-      saveState(state);
-    }
-    scanBanner = {
-      tone: 'is-away',
-      iconName: 'briefcase',
-      title: 'Master Away QR logged for today',
-      sub: 'Home routines are paused today without breaking your streaks.'
-    };
-    renderChromeButtons();
+  const masterCode = (state.masterAwayCode || 'away').toLowerCase();
+  if (code === masterCode || code === 'm' || code === 'master') {
+    processMasterOutsideScan();
     return;
   }
 
@@ -164,21 +141,95 @@ function processCodeScan(code) {
   recordCompletion(matchedRoutine, matchedLoc);
 }
 
+// Master QR scanned outside: logs pending due home routines as completed outside
+function processMasterOutsideScan() {
+  const now = new Date();
+  const today = toDateKey(now);
+  const homeRoutines = state.routines
+    .filter((r) => r.homeOnly)
+    .sort((a, b) => (a.order || 0) - (b.order || 0));
+
+  const evalBeforeMap = new Map(
+    homeRoutines.map((r) => [r.id, evaluateRoutine(r, state.logs, state.awayDates, today)])
+  );
+
+  // Pick home routines due today and not yet logged today; fallback to any unlogged daily/pending home routine
+  let targets = homeRoutines.filter((r) => {
+    const ev = evalBeforeMap.get(r.id);
+    return !ev.todayLog && ev.dueToday;
+  });
+  if (targets.length === 0) {
+    targets = homeRoutines.filter((r) => !evalBeforeMap.get(r.id).todayLog).slice(0, 1);
+  }
+
+  if (targets.length === 0) {
+    scanBanner = {
+      tone: 'is-neutral',
+      iconName: 'briefcase',
+      title: 'Master QR scanned — Outside',
+      sub: 'All home routines are already completed for today.'
+    };
+    return;
+  }
+
+  const transitions = [];
+  for (const r of targets) {
+    const prevStreak = evalBeforeMap.get(r.id).currentStreak;
+    state.logs.push({
+      id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      date: today,
+      timestamp: now.toISOString(),
+      routineId: r.id,
+      locId: 'master_outside',
+      locLabel: 'Outside (Master QR)',
+      viaMaster: true
+    });
+    const evalAfter = evaluateRoutine(r, state.logs, state.awayDates, today);
+    transitions.push({ name: r.name, prev: prevStreak, next: evalAfter.currentStreak });
+  }
+
+  saveState(state);
+
+  const primary = transitions[0];
+  const detailLine =
+    transitions.length === 1
+      ? `${formatTimeClock(now.getHours() * 60 + now.getMinutes())} • Completed outside via Master QR`
+      : transitions.map((t) => `${t.name} (${t.prev} → ${t.next})`).join(' • ');
+
+  streakCelebration = {
+    prevStreak: primary.prev,
+    newStreak: primary.next,
+    kicker: 'Master QR • Done Outside',
+    title: transitions.length === 1 ? primary.name : `${transitions.length} Routines Completed Outside`,
+    sub: detailLine
+  };
+
+  scanBanner = {
+    tone: 'is-done',
+    iconName: 'briefcase',
+    title: `Logged outside via Master QR (${targets.map((t) => t.name).join(', ')})`,
+    sub: `${formatTimeClock(now.getHours() * 60 + now.getMinutes())} • Streak updated`
+  };
+}
+
 function recordCompletion(routine, loc) {
   const now = new Date();
   const today = toDateKey(now);
 
-  // Prevent duplicate log on the same day for the same routine
   const existing = state.logs.find((l) => l.routineId === routine.id && l.date === today);
   if (existing) {
+    const dt = new Date(existing.timestamp);
     scanBanner = {
       tone: 'is-neutral',
       iconName: 'checkCircle',
       title: `Already logged today — ${routine.name}`,
-      sub: `${formatTimeClock(new Date(existing.timestamp).getHours() * 60 + new Date(existing.timestamp).getMinutes())} via ${existing.locLabel}`
+      sub: `${formatTimeClock(dt.getHours() * 60 + dt.getMinutes())} via ${existing.locLabel}`
     };
     return;
   }
+
+  const evalBefore = evaluateRoutine(routine, state.logs, state.awayDates, today);
+  const prevStreak = evalBefore.currentStreak;
 
   const entry = {
     id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -195,6 +246,22 @@ function recordCompletion(routine, loc) {
   const evalAfter = evaluateRoutine(routine, state.logs, state.awayDates, today);
   const enriched = evalAfter.byDate.get(today);
   const outcome = describeScanOutcome(routine.name, loc.label, evalAfter, enriched);
+
+  const kicker =
+    enriched.rhythmType === 'early'
+      ? 'Early Rhythm Bonus +15'
+      : enriched.rhythmType === 'rhythm'
+        ? 'On Rhythm ±10m Bonus +10'
+        : 'Streak Ignited';
+
+  streakCelebration = {
+    prevStreak,
+    newStreak: evalAfter.currentStreak,
+    kicker,
+    title: `${routine.name} • ${loc.label}`,
+    sub: outcome.sub
+  };
+
   scanBanner = {
     tone: outcome.tone,
     iconName: enriched.rhythmType === 'early' ? 'sparkles' : enriched.rhythmType === 'rhythm' ? 'award' : 'checkCircle',
@@ -203,30 +270,36 @@ function recordCompletion(routine, loc) {
   };
 }
 
-function toggleAwayToday() {
-  const today = toDateKey();
-  const idx = state.awayDates.indexOf(today);
-  if (idx >= 0) {
-    state.awayDates.splice(idx, 1);
-    scanBanner = {
-      tone: 'is-neutral',
-      iconName: 'home',
-      title: 'Home mode restored for today',
-      sub: 'Home routines are active.'
-    };
-  } else {
-    state.awayDates.push(today);
-    state.awayDates.sort();
-    scanBanner = {
-      tone: 'is-away',
-      iconName: 'briefcase',
-      title: 'Away mode active for today',
-      sub: 'Home-only routines paused; streaks preserved.'
-    };
+function renderStreakOverlay() {
+  const el = document.getElementById('streak-overlay');
+  if (!streakCelebration) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
   }
-  saveState(state);
-  renderChromeButtons();
-  render();
+
+  const { prevStreak, newStreak, kicker, title, sub } = streakCelebration;
+  el.classList.remove('hidden');
+  el.innerHTML = `
+    <div class="streak-overlay-fire">${animatedFireIcon(124)}</div>
+    <div class="streak-overlay-kicker">${escapeHtml(kicker)}</div>
+    <div class="streak-counter-stage" aria-label="Streak increased from ${prevStreak} to ${newStreak}">
+      <span class="streak-num old">${prevStreak}</span>
+      <span class="streak-num new">${newStreak}</span>
+    </div>
+    <div class="streak-overlay-title">${escapeHtml(title)}</div>
+    <div class="streak-overlay-sub">${escapeHtml(sub)}</div>
+    <button class="streak-overlay-btn" id="close-streak-overlay">Continue</button>
+  `;
+
+  const dismiss = () => {
+    streakCelebration = null;
+    renderStreakOverlay();
+  };
+  el.querySelector('#close-streak-overlay').addEventListener('click', dismiss);
+  el.addEventListener('click', (e) => {
+    if (e.target === el) dismiss();
+  });
 }
 
 function renderBanner() {
@@ -254,6 +327,7 @@ function renderBanner() {
 }
 
 function render() {
+  renderStreakOverlay();
   renderBanner();
   const container = document.getElementById('view-container');
   if (activeTab === 'today') renderToday(container);
@@ -261,7 +335,7 @@ function render() {
   else renderSetup(container);
 }
 
-// ---------------- TODAY VIEW ----------------
+// ---------------- TODAY VIEW (QR-Only Logging) ----------------
 function renderToday(container) {
   const today = toDateKey();
   const sorted = state.routines.slice().sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -270,7 +344,7 @@ function renderToday(container) {
   const doneToday = evals.filter((x) => x.ev.todayLog).length;
   const activeStreaks = evals.filter((x) => x.ev.currentStreak > 0).length;
   const totalPoints = evals.reduce((s, x) => s + x.ev.rhythmPoints, 0);
-  const nextUp = evals.find((x) => x.ev.dueToday) || evals.find((x) => !x.ev.todayLog && !x.ev.isAwayToday);
+  const nextUp = evals.find((x) => x.ev.dueToday) || evals.find((x) => !x.ev.todayLog);
 
   let html = `
     <div class="summary-strip">
@@ -292,7 +366,7 @@ function renderToday(container) {
   if (nextUp) {
     const r = nextUp.routine;
     const ev = nextUp.ev;
-    const timeHint = ev.currentAvgMinutes != null ? `around ${formatTimeClock(ev.currentAvgMinutes)} (±10m)` : 'scan QR to start rhythm';
+    const timeHint = ev.currentAvgMinutes != null ? `around ${formatTimeClock(ev.currentAvgMinutes)} (±10m)` : 'scan location QR to log';
     html += `
       <div class="next-strip">
         <div class="next-strip-left">
@@ -304,7 +378,7 @@ function renderToday(container) {
     `;
   }
 
-  html += `<div class="section-head"><span>Routines</span><span class="mono">${today}</span></div>`;
+  html += `<div class="section-head"><span>Routines (QR Scan Only)</span><span class="mono">${today}</span></div>`;
   html += `<div class="routine-list">`;
 
   if (!evals.length) {
@@ -316,8 +390,6 @@ function renderToday(container) {
     let rowClass = '';
     if (tLog) {
       rowClass = tLog.rhythmType === 'early' ? 'is-early' : 'is-done';
-    } else if (ev.isAwayToday) {
-      rowClass = 'is-away';
     }
 
     const avgText = ev.currentAvgMinutes != null ? `~${formatTimeClock(ev.currentAvgMinutes)} ±10m` : 'No avg yet';
@@ -332,8 +404,6 @@ function renderToday(container) {
             : `${timeStr} • ${tLog.locLabel}`;
       const cls = tLog.rhythmType === 'early' ? 'early' : 'accent';
       statusPill = `<span class="pill ${cls}">${escapeHtml(badgeTxt)}</span>`;
-    } else if (ev.isAwayToday) {
-      statusPill = `<span class="pill away">Away today • Paused</span>`;
     }
 
     const spanBadge = ev.cadenceDays > 1 && ev.streakSpanDays > 1 ? ` (${ev.streakSpanDays}d)` : '';
@@ -358,10 +428,9 @@ function renderToday(container) {
             ${icon('flame', 14)}
             <span>${ev.currentStreak}x${spanBadge}</span>
           </div>
-          <button class="quick-log-btn ${tLog ? 'done' : ''}" data-manual-log="${routine.id}">
-            ${tLog ? icon('check', 14) : icon('plus', 14)}
-            <span>${tLog ? 'Done' : 'Log'}</span>
-          </button>
+          <span class="pill ${tLog ? 'accent' : ''}" title="${tLog ? 'Completed via QR' : 'Scan physical QR code'}">
+            ${tLog ? icon('check', 13) : icon('qrCode', 13)}
+          </span>
         </div>
       </div>
     `;
@@ -369,57 +438,6 @@ function renderToday(container) {
 
   html += `</div>`;
   container.innerHTML = html;
-
-  container.querySelectorAll('[data-manual-log]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const r = state.routines.find((x) => x.id === btn.dataset.manualLog);
-      if (!r) return;
-      if ((r.locations || []).length <= 1) {
-        const loc = r.locations[0] || { id: 'manual', code: 'manual', label: 'Manual' };
-        recordCompletion(r, loc);
-        render();
-      } else {
-        openLocationPickModal(r);
-      }
-    });
-  });
-}
-
-function openLocationPickModal(routine) {
-  const modal = document.getElementById('modal-root');
-  modal.classList.remove('hidden');
-  modal.innerHTML = `
-    <div class="modal-sheet">
-      <div class="modal-head">
-        <span class="modal-title">Log ${escapeHtml(routine.name)} — Where?</span>
-        <button class="icon-btn" id="close-modal-btn">${icon('x', 18)}</button>
-      </div>
-      <div class="routine-list">
-        ${routine.locations
-          .map(
-            (loc) => `
-          <button class="routine-row" data-pick-loc="${loc.id}" style="width:100%;text-align:left;">
-            <span style="display:flex;align-items:center;gap:8px;">
-              ${icon('mapPin', 16)}
-              <strong>${escapeHtml(loc.label)}</strong>
-            </span>
-            <span class="mono" style="font-size:12px;color:var(--text-muted);">?q=${escapeHtml(loc.code)}</span>
-          </button>
-        `
-          )
-          .join('')}
-      </div>
-    </div>
-  `;
-  modal.querySelector('#close-modal-btn').addEventListener('click', closeModal);
-  modal.querySelectorAll('[data-pick-loc]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const loc = routine.locations.find((l) => l.id === b.dataset.pickLoc);
-      if (loc) recordCompletion(routine, loc);
-      closeModal();
-      render();
-    });
-  });
 }
 
 // ---------------- GRAPHS VIEW ----------------
@@ -495,8 +513,6 @@ function renderGraphs(container) {
                 ? 'Baseline'
                 : 'Logged';
         text = `${dateKey} • ${formatTimeClock(log.minutes)} • ${log.locLabel} • ${tag}`;
-      } else if (r.homeOnly && state.awayDates.includes(dateKey)) {
-        text = `${dateKey} • Away (Master QR)`;
       }
       inspectedMap[rid] = text;
       const bar = document.getElementById(`inspect-${rid}`);
@@ -529,11 +545,11 @@ function renderSetup(container) {
       <div class="qr-routine-group">
         <div class="qr-routine-top">
           <span style="display:flex;align-items:center;gap:7px;font-weight:600;">
-            ${icon('briefcase', 16)} Master Away QR (Wallet)
+            ${icon('briefcase', 16)} Master QR (Wallet — Outside)
           </span>
           <button class="btn btn-sm" data-preview-qr="__master__">${icon('qrCode', 14)} QR</button>
         </div>
-        <div class="qr-loc-code">${escapeHtml(masterUrl)}</div>
+        <div class="qr-loc-code">Logs pending home routines as completed outside · ${escapeHtml(masterUrl)}</div>
       </div>
   `;
 
@@ -630,7 +646,6 @@ function renderSetup(container) {
 
   container.innerHTML = html;
 
-  // Bind Setup events
   document.getElementById('base-url-input').addEventListener('change', (e) => {
     state.settings.baseUrl = e.target.value.trim();
     saveState(state);
@@ -643,7 +658,6 @@ function renderSetup(container) {
   });
 
   document.getElementById('new-routine-btn').addEventListener('click', () => openRoutineModal(null));
-
   document.getElementById('print-all-btn').addEventListener('click', () => openPrintAllModal());
 
   container.querySelectorAll('[data-edit-routine]').forEach((b) => {
@@ -679,9 +693,9 @@ function renderSetup(container) {
         openQrPreviewModal({
           url: masterUrl,
           title: 'MASTER QR',
-          subtitle: 'OUTSIDE / AWAY',
-          meta: 'PAUSES HOME ROUTINES',
-          filename: 'fire-qr-master-away.png'
+          subtitle: 'OUTSIDE',
+          meta: 'WALLET',
+          filename: 'fire-qr-master-outside.png'
         });
       } else {
         const [rid, lid] = val.split('::');
@@ -807,7 +821,7 @@ function openRoutineModal(existing) {
         </div>
       </div>
       <div class="field" style="flex-direction:row;align-items:center;justify-content:space-between;padding:6px 0;">
-        <label for="r-home-chk" style="margin:0;">Home-only (Master Away QR pauses this)</label>
+        <label for="r-home-chk" style="margin:0;">Home-only (Master QR covers when outside)</label>
         <input type="checkbox" id="r-home-chk" ${existing ? (existing.homeOnly ? 'checked' : '') : 'checked'} style="width:18px;height:18px;" />
       </div>
       <div class="btn-row" style="margin-top:12px;">
@@ -930,7 +944,7 @@ function openPrintAllModal() {
     renderQrCardDataUrl({
       url: buildScanUrl(baseUrl, state.masterAwayCode || 'away'),
       title: 'MASTER QR',
-      subtitle: 'OUTSIDE / AWAY',
+      subtitle: 'OUTSIDE',
       meta: 'WALLET',
       preferredEc: 'M'
     })

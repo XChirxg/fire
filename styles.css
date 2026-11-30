@@ -825,3 +825,170 @@ button {
   height: auto;
   image-rendering: pixelated;
 }
+
+/* Animated Fire Icon */
+.fire-anim {
+  display: inline-block;
+  vertical-align: middle;
+  overflow: visible;
+}
+
+.fire-outer {
+  transform-origin: 32px 54px;
+  animation: fireSway 1.7s ease-in-out infinite;
+}
+
+.fire-mid {
+  transform-origin: 32px 54px;
+  animation: firePulse 1.25s ease-in-out infinite alternate;
+}
+
+.fire-core {
+  transform-origin: 32px 52px;
+  animation: fireCore 0.95s ease-in-out infinite alternate;
+}
+
+.fire-spark {
+  animation: sparkRise 1.8s ease-out infinite;
+}
+
+.fire-spark.s2 {
+  animation-delay: 0.85s;
+}
+
+@keyframes fireSway {
+  0%, 100% { transform: scaleY(1) skewX(0deg); }
+  35% { transform: scaleY(1.04) skewX(-2deg); }
+  70% { transform: scaleY(0.97) skewX(2deg); }
+}
+
+@keyframes firePulse {
+  0% { transform: scale(0.96, 0.95); }
+  100% { transform: scale(1.03, 1.06); }
+}
+
+@keyframes fireCore {
+  0% { transform: scale(0.94, 0.92); opacity: 0.9; }
+  100% { transform: scale(1.05, 1.08); opacity: 1; }
+}
+
+@keyframes sparkRise {
+  0% { transform: translateY(6px) scale(0.7); opacity: 0; }
+  25% { opacity: 0.95; }
+  100% { transform: translateY(-12px) scale(0.3); opacity: 0; }
+}
+
+/* Full-Screen Streak Celebration Overlay */
+.streak-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: radial-gradient(circle at 50% 38%, rgba(255, 110, 36, 0.22), rgba(13, 17, 23, 0.97) 64%);
+  backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  animation: overlayFadeIn 0.25s ease-out;
+}
+
+[data-theme="light"] .streak-overlay {
+  background: radial-gradient(circle at 50% 38%, rgba(255, 122, 24, 0.2), rgba(255, 255, 255, 0.97) 64%);
+}
+
+.streak-overlay-fire {
+  margin-bottom: 10px;
+  filter: drop-shadow(0 0 28px rgba(255, 102, 24, 0.45));
+  animation: firePopIn 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.streak-counter-stage {
+  position: relative;
+  height: 82px;
+  min-width: 140px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+
+.streak-num {
+  position: absolute;
+  font-family: var(--mono);
+  font-size: 64px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+.streak-num.old {
+  color: var(--text-muted);
+  animation: numOut 0.65s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.streak-num.new {
+  color: #ff8c2a;
+  text-shadow: 0 0 24px rgba(255, 122, 24, 0.45);
+  animation: numIn 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.streak-overlay-kicker {
+  font-family: var(--mono);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #ff9e2c;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.streak-overlay-title {
+  font-size: 20px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.streak-overlay-sub {
+  font-size: 13.5px;
+  color: var(--text-muted);
+  max-width: 320px;
+  line-height: 1.45;
+  margin-bottom: 24px;
+}
+
+.streak-overlay-btn {
+  height: 42px;
+  padding: 0 24px;
+  border-radius: 99px;
+  background: linear-gradient(135deg, #ff7a18, #ff5722);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 14px;
+  box-shadow: 0 6px 20px rgba(255, 87, 34, 0.35);
+}
+
+@keyframes overlayFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes firePopIn {
+  0% { transform: scale(0.6); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes numOut {
+  0% { transform: translateY(0) scale(1); opacity: 1; }
+  40% { transform: translateY(0) scale(1); opacity: 1; }
+  100% { transform: translateY(-48px) scale(0.7); opacity: 0; }
+}
+
+@keyframes numIn {
+  0%, 32% { transform: translateY(48px) scale(0.7); opacity: 0; }
+  75% { transform: translateY(-4px) scale(1.08); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+

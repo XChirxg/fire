@@ -3,9 +3,10 @@
 Mobile-first, offline-capable QR habit tracker built for GitHub Pages (`https://xchirxg.github.io/fire/`) with local browser cache storage and Wi-Fi backup sync to your laptop.
 
 ## Features
-- **Zero-Click QR Check-In**: Scan any printed QR with your phone camera to open `?q=<code>` and automatically record the routine, location, and exact time.
+- **QR-Only Streak Enforcement**: Habits can only be logged by physically scanning a QR code (`?q=<code>`) with your phone camera—never by tapping a button on screen.
+- **Full-Screen Fire Streak Animation**: Every QR scan triggers a full-screen animated flame and rolls your streak count from the previous number to the new number.
 - **Multi-Location QRs**: Assign separate QR codes for different places (e.g., Bathroom 1, Bathroom 2, Park Gate).
-- **Master Away QR**: Keep one Master QR in your wallet (`?q=away`) to pause home-only routines without breaking your streaks.
+- **Master QR (Wallet — Outside)**: Keep one Master QR in your wallet (`?q=away`) to log pending home routines as completed outside (`Outside (Master QR)`), advancing your streaks when you're not at home.
 - **5-Day Rolling Average & Positive Rewards**: Automatically learns your natural completion time from your last 5 completions, celebrates early or `±10m` on-rhythm scans, and never scolds or breaks streaks for doing a habit later.
 - **Automatic Cadence Detection**: Learns daily (`Every day`), multi-day (`Every 2-3d`), and long-cycle (`Every 20d`) habits automatically.
 - **GitHub Heatmaps & Time-of-Day Graphs**: Visualizes consistency and completion times per routine.
