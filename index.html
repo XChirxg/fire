@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d1117" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>FIRE — QR Routine Tracker</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232ea043' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='7' height='7' rx='1'/%3E%3Crect x='14' y='3' width='7' height='7' rx='1'/%3E%3Crect x='3' y='14' width='7' height='7' rx='1'/%3E%3Cpath d='M14 14h3v3h-3zM20 14v3h-3M14 20h7'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-mark" id="brand-icon"></span>
+        <span class="brand-name">FIRE</span>
+        <span class="offline-pill hidden" id="offline-pill">Offline</span>
+      </div>
+      <div class="topbar-right">
+        <button class="icon-btn" id="away-toggle-btn" title="Master Away Mode" aria-label="Toggle Away Mode"></button>
+        <button class="icon-btn" id="theme-toggle-btn" title="Toggle Theme" aria-label="Toggle Theme"></button>
+      </div>
+    </header>
+
+    <div id="scan-banner" class="scan-banner hidden" role="status" aria-live="polite"></div>
+
+    <main id="view-container" class="view-container"></main>
+
+    <nav class="bottom-nav" aria-label="Primary Navigation">
+      <button class="nav-tab active" data-tab="today" id="nav-today">
+        <span class="nav-icon"></span>
+        <span class="nav-label">Today</span>
+      </button>
+      <button class="nav-tab" data-tab="graphs" id="nav-graphs">
+        <span class="nav-icon"></span>
+        <span class="nav-label">Graphs</span>
+      </button>
+      <button class="nav-tab" data-tab="setup" id="nav-setup">
+        <span class="nav-icon"></span>
+        <span class="nav-label">QRs &amp; Sync</span>
+      </button>
+    </nav>
+  </div>
+
+  <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

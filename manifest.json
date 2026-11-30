@@ -1,0 +1,17 @@
+{
+  "name": "FIRE — QR Routine Tracker",
+  "short_name": "FIRE",
+  "description": "QR-triggered routine tracker with adaptive 5-day average timing, automatic cadence streaks, and offline cache.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d1117'/%3E%3Crect x='12' y='12' width='16' height='16' rx='2' fill='none' stroke='%233fb950' stroke-width='4'/%3E%3Crect x='36' y='12' width='16' height='16' rx='2' fill='none' stroke='%233fb950' stroke-width='4'/%3E%3Crect x='12' y='36' width='16' height='16' rx='2' fill='none' stroke='%233fb950' stroke-width='4'/%3E%3Cpath d='M36 36h8v8h-8zM48 36v8M36 52h16' stroke='%23e6edf3' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}
